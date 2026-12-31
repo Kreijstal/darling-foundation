@@ -113,6 +113,26 @@ id NSAllocateObject(Class aClass, NSUInteger extraBytes, NSZone *zone)
     return ___CFAllocateObject2(aClass, extraBytes);
 }
 
+void *NSAllocateCollectable(NSUInteger size, NSUInteger options)
+{
+    (void)options;
+    return calloc(1, size ? size : 1);
+}
+
+void *NSReallocateCollectable(void *ptr, NSUInteger size, NSUInteger options)
+{
+    (void)options;
+    return realloc(ptr, size ? size : 1);
+}
+
+id _NSAEDescriptorByConvertingObjectOfTypeInSuite(id obj, unsigned int type, id suite)
+{
+    (void)obj;
+    (void)type;
+    (void)suite;
+    return nil;
+}
+
 void NSDeallocateObject(id object)
 {
     if (object == nil)

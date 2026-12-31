@@ -2,7 +2,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 
-@class NSArray, NSDate, NSDictionary, NSString, NSURL;
+@class NSDate, NSString, NSURL;
 
 typedef NSString * NSHTTPCookiePropertyKey NS_TYPED_EXTENSIBLE_ENUM;
 // the values of a cookie's SameSite policy (macOS 10.15)
