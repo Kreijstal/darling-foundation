@@ -1,5 +1,5 @@
-// Guest test: -[NSKeyedUnarchiver versionForClassName:] returns the class version (honoring
-// classForClassName: mappings) or NSNotFound for nil/unknown classes, without trapping.
+// Guest test: -[NSKeyedUnarchiver versionForClassName:] returns the version of the class with that
+// name, whatever the unarchiver maps the name to, or NSNotFound for nil and unknown classes.
 // CFLAGS: -fno-objc-arc -framework Foundation
 #import <Foundation/Foundation.h>
 #include <stdio.h>
@@ -53,8 +53,8 @@ int main(void)
               [unarchiver versionForClassName:nilName] == NSNotFound);
 
         [unarchiver setClass:[KeyedVerTestB class] forClassName:@"MappedAliasName"];
-        check("instance classForClassName mapping is honored",
-              [unarchiver versionForClassName:@"MappedAliasName"] == 12);
+        check("a name mapped with setClass:forClassName: has no version",
+              [unarchiver versionForClassName:@"MappedAliasName"] == NSNotFound);
 
         [unarchiver finishDecoding];
     }

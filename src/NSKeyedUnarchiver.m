@@ -1473,7 +1473,9 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     {
         return NSNotFound;
     }
-    Class c = _mappedOrLoadedClass(self, className);
+    // A class set for the name with -setClass:forClassName: or +setClass:forClassName: does not count: observed on
+    // macOS 26.7.3 and Mac OS X 10.14.4. Test: tests/unarchiver-version-for-class-name.m
+    Class c = NSClassFromString(className);
     return c != Nil ? [c version] : NSNotFound;
 }
 
