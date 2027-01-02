@@ -497,146 +497,64 @@ NSString* NSStringFromSize(NSSize aSize)
 	return [NSString stringWithFormat: @"{%g, %g}", aSize.width, aSize.height];
 }
 
+static BOOL _NSScanGeometryFloats(NSString *string, CGFloat *values, int count)
+{
+	if (string == nil)
+		return NO;
+	const char *p = [string UTF8String];
+	if (p == NULL)
+		return NO;
+
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+		p++;
+	if (*p != '{' && *p != '(')
+		return NO;
+
+	int found = 0;
+	while (*p != '\0' && found < count) {
+		while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' ||
+		       *p == '{' || *p == '}' || *p == '(' || *p == ')' ||
+		       *p == ',' || *p == ';' || *p == '=')
+			p++;
+		// Skip optional key labels (x, y, width, height) in old-style plist geometry strings.
+		if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) {
+			while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z'))
+				p++;
+			while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '=')
+				p++;
+		}
+		char *end = NULL;
+		double v = strtod(p, &end);
+		if (end == p)
+			return NO;
+		values[found++] = (CGFloat)v;
+		p = end;
+	}
+	return found == count;
+}
+
 NSPoint NSPointFromString(NSString* string)
 {
-	NSScanner	*scanner;
-	NSPoint		point;
-
-	if (string == nil)
-		return NSZeroPoint;
-
-	setupCache();
-	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
-	if (scanner == nil)
-		return NSZeroPoint;
-	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &point.x)
-		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &point.y)
-		&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-    {
-		return point;
-    }
-	else
-    {
-		[scanner setScanLocation: 0];
-		if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"x", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &point.x)
-			&& (*scanStringImp)(scanner, scanStringSel, @";", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"y", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &point.y)
-			&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-		{
-			return point;
-		}
-	}
-	
+	CGFloat v[2];
+	if (_NSScanGeometryFloats(string, v, 2))
+		return NSMakePoint(v[0], v[1]);
 	return NSMakePoint(0, 0);
 }
 
 
 NSSize NSSizeFromString(NSString* string)
 {
-	NSScanner	*scanner;
-	NSSize		size;
-
-	if (string == nil)
-		return NSZeroSize;
-
-	setupCache();
-	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
-	if (scanner == nil)
-		return NSZeroSize;
-	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &size.width)
-		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &size.height)
-		&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-    {
-		return size;
-    }
-	else
-    {
-		[scanner setScanLocation: 0];
-		if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"width", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &size.width)
-			&& (*scanStringImp)(scanner, scanStringSel, @";", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"height", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &size.height)
-			&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-		{
-			return size;
-		}
-	}		
-	
+	CGFloat v[2];
+	if (_NSScanGeometryFloats(string, v, 2))
+		return NSMakeSize(v[0], v[1]);
 	return NSMakeSize(0, 0);
 }
 
 NSRect NSRectFromString(NSString* string)
 {
-	NSScanner	*scanner;
-	NSRect		rect;
-
-	if (string == nil)
-		return NSZeroRect;
-
-	setupCache();
-	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
-	if (scanner == nil)
-		return NSZeroRect;
-	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-		&& (*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &rect.origin.x)
-		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
-		
-		&& (*scanFloatImp)(scanner, scanFloatSel, &rect.origin.y)
-		&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL)
-		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
-		
-		&& (*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-		&& (*scanFloatImp)(scanner, scanFloatSel, &rect.size.width)
-		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
-		
-		&& (*scanFloatImp)(scanner, scanFloatSel, &rect.size.height)
-		&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL)
-		&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-    {
-		return rect;
-    }
-	else
-    {
-		[scanner setScanLocation: 0];
-		if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"x", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &rect.origin.x)
-			&& (*scanStringImp)(scanner, scanStringSel, @";", NULL)
-			
-			&& (*scanStringImp)(scanner, scanStringSel, @"y", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &rect.origin.y)
-			&& (*scanStringImp)(scanner, scanStringSel, @";", NULL)
-			
-			&& (*scanStringImp)(scanner, scanStringSel, @"width", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &rect.size.width)
-			&& (*scanStringImp)(scanner, scanStringSel, @";", NULL)
-			
-			&& (*scanStringImp)(scanner, scanStringSel, @"height", NULL)
-			&& (*scanStringImp)(scanner, scanStringSel, @"=", NULL)
-			&& (*scanFloatImp)(scanner, scanFloatSel, &rect.size.height)
-			&& (*scanStringImp)(scanner, scanStringSel, @"}", NULL))
-		{
-			return rect;
-		}
-	}
-	
+	CGFloat v[4];
+	if (_NSScanGeometryFloats(string, v, 4))
+		return NSMakeRect(v[0], v[1], v[2], v[3]);
 	return NSMakeRect(0, 0, 0, 0);
 }
 
