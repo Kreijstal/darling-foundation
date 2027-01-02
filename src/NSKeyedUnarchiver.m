@@ -1469,9 +1469,14 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (NSInteger)versionForClassName:(NSString *)className
 {
-#warning TODO implement versionForClassName: // TODO https://code.google.com/p/apportable/issues/detail?id=153 
-    DEBUG_BREAK();
-    return 0;
+    if (className == nil)
+    {
+        return NSNotFound;
+    }
+    // A class set for the name with -setClass:forClassName: or +setClass:forClassName: does not count: observed on
+    // macOS 26.7.3 and Mac OS X 10.14.4. Test: tests/unarchiver-version-for-class-name.m
+    Class c = NSClassFromString(className);
+    return c != Nil ? [c version] : NSNotFound;
 }
 
 - (void)decodeArrayOfObjCType:(const char *)type count:(NSUInteger)count at:(void *)array
@@ -2308,6 +2313,10 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (Class)classForClassName:(NSString *)className
 {
+    if (_nameClassMap == NULL || className == nil)
+    {
+        return Nil;
+    }
     return (Class)CFDictionaryGetValue(_nameClassMap, className);
 }
 
