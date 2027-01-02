@@ -480,7 +480,15 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
 
 - (NSString *)displayNameAtPath:(NSString *)path
 {
-    return [[[path lastPathComponent] componentsSeparatedByString:@":"] componentsJoinedByString:NSPathSep];
+    NSString *name = [path lastPathComponent];
+    NSString *stored = nil;
+    // An item that exists is shown with its accents as they are stored (macOS 10.14.4 and 26.7.3)
+    if (![name canBeConvertedToEncoding:NSASCIIStringEncoding] &&
+        [[NSURL fileURLWithPath:path] getResourceValue:&stored forKey:NSURLNameKey error:NULL] && stored != nil)
+    {
+        name = stored;
+    }
+    return [[name componentsSeparatedByString:@":"] componentsJoinedByString:NSPathSep];
 }
 
 - (NSArray *)componentsToDisplayForPath:(NSString *)path
@@ -648,146 +656,37 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
     return volumes;
 }
 
+// The URLs are those of CFURLEnumerator: they have the names as the file system stores them, and a link is not followed.
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)directoryUrl includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error
 {
-    NSArray *urls = [self directoryContentsAtPath:[directoryUrl path]
-                                matchingExtension:nil 
-                                          options:mask | NSDirectoryEnumerationGenerateURLs 
-                                    keepExtension:YES 
-                                            error:error];
-    // The contents of a directory given by a file reference URL are file reference URLs too.
-    if ([directoryUrl isFileReferenceURL] && urls != nil)
+    CFURLEnumeratorOptions options = kCFURLEnumeratorDefaultBehavior;
+    if (mask & NSDirectoryEnumerationSkipsHiddenFiles)
     {
-        NSMutableArray *references = [NSMutableArray arrayWithCapacity:[urls count]];
-        for (NSURL *url in urls)
-        {
-            [references addObject:[url fileReferenceURL] ?: url];
-        }
-        urls = references;
+        options |= kCFURLEnumeratorSkipInvisibles;
     }
-    // TODO: refactor this... it is rather ineffecient
-    // Nothing needs to be read from the entries when no properties were asked for.
-    for (NSURL *url in ([keys count] > 0 ? urls : nil))
+    CFURLEnumeratorRef enumerator = [[directoryUrl path] length] > 0 ?
+        CFURLEnumeratorCreateForDirectoryURL(kCFAllocatorDefault, (CFURLRef)directoryUrl, options, (CFArrayRef)([keys count] > 0 ? keys : nil)) : NULL;
+    if (enumerator == NULL)
     {
-        struct stat s;
-        int err = _NSFileManagerStat([url path], &s, YES);
-        if (err != 0)
+        // Only for the error: the directory cannot be read.
+        return [self directoryContentsAtPath:[directoryUrl path]
+                           matchingExtension:nil
+                                     options:mask | NSDirectoryEnumerationGenerateURLs
+                               keepExtension:YES
+                                       error:error];
+    }
+
+    NSMutableArray *urls = [NSMutableArray array];
+    CFURLRef url = NULL;
+    while (CFURLEnumeratorGetNextURL(enumerator, &url, NULL) != kCFURLEnumeratorEnd)
+    {
+        // An item whose values could not be read is listed too.
+        if (url != NULL)
         {
-            if (error)
-            {
-                *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSString stringWithUTF8String:strerror(errno)] } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
-            }
-            return urls;
-        }
-        for (NSString *key in keys)
-        {
-            CFTypeRef value = NULL;
-            if ([key isEqualToString:NSURLNameKey])
-            {
-                value = [[url lastPathComponent] retain];
-            }
-            else if ([key isEqualToString:NSURLLocalizedNameKey])
-            {
-                value = [[[url lastPathComponent] stringByDeletingPathExtension] retain];
-            }
-            else if ([key isEqualToString:NSURLIsRegularFileKey])
-            {
-                value = [(S_ISREG(s.st_mode) ? [NSNumber numberWithBool:YES] : [NSNumber numberWithBool:NO]) retain];
-            }
-            else if ([key isEqualToString:NSURLIsDirectoryKey])
-            {
-                value = [(S_ISDIR(s.st_mode) ? [NSNumber numberWithBool:YES] : [NSNumber numberWithBool:NO]) retain];
-            }
-            else if ([key isEqualToString:NSURLIsSymbolicLinkKey])
-            {
-                value = [(S_ISLNK(s.st_mode) ? [NSNumber numberWithBool:YES] : [NSNumber numberWithBool:NO]) retain];
-            }
-            else if ([key isEqualToString:NSURLIsVolumeKey])
-            {
-                value = [[NSNumber numberWithBool:NO] retain]; // is this even possible?
-            }
-            else if ([key isEqualToString:NSURLIsUserImmutableKey])
-            {
-
-            }
-            // NSURLIsHiddenKey and NSURLHasHiddenExtensionKey are left to CoreFoundation, which reads them when
-            // asked: they depend on more than the stat (the Finder flags), and storing a value here would go through
-            // their setters and write it to the item.
-            else if ([key isEqualToString:NSURLCreationDateKey])
-            {
-#ifdef ANDROID
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_ctime * NSEC_PER_SEC + s.st_ctime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#elif defined(__APPLE__)
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_ctime * NSEC_PER_SEC + s.st_ctimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#else
-#error Implementation needed for file time specs
-#endif
-            }
-            else if ([key isEqualToString:NSURLContentAccessDateKey])
-            {
-#ifdef ANDROID
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_atime * NSEC_PER_SEC + s.st_atime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#elif defined(__APPLE__)
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_atime * NSEC_PER_SEC + s.st_atimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#else
-#error Implementation needed for file time specs
-#endif
-            }
-            else if ([key isEqualToString:NSURLContentModificationDateKey])
-            {
-#ifdef ANDROID
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_mtime * NSEC_PER_SEC + s.st_mtime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#elif defined(__APPLE__)
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_mtime * NSEC_PER_SEC + s.st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#else
-#error Implementation needed for file time specs
-#endif
-            }
-            else if ([key isEqualToString:NSURLAttributeModificationDateKey])
-            {
-#ifdef ANDROID
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_mtime * NSEC_PER_SEC + s.st_mtime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#elif defined(__APPLE__)
-                value = [[NSDate alloc] initWithTimeIntervalSince1970:(NSTimeInterval)(s.st_mtime * NSEC_PER_SEC + s.st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#else
-#error Implementation needed for file time specs
-#endif
-            }
-            else if ([key isEqualToString:NSURLParentDirectoryURLKey])
-            {
-                value = [[url URLByDeletingLastPathComponent] retain];
-            }
-            else if ([key isEqualToString:NSURLFileSizeKey])
-            {
-                value = [[NSNumber numberWithLongLong:s.st_size] retain];
-            }
-            else if ([key isEqualToString:NSURLFileAllocatedSizeKey])
-            {
-                value = [[NSNumber numberWithUnsignedLongLong:s.st_blksize * s.st_blocks] retain];
-            }
-
-            if (value)
-            {
-                CFErrorRef cfError = NULL;
-                BOOL set = CFURLSetResourcePropertyForKey((CFURLRef)url, (CFStringRef)key, value, &cfError);
-
-                CFRelease(value);
-
-                if (!set)
-                {
-                    if (error)
-                    {
-                        *error = [(NSError*)cfError autorelease];
-                    }
-                    else if (cfError)
-                    {
-                        CFRelease(cfError);
-                    }
-                    return urls; // early escape out of both iterators
-                }
-            }
+            [urls addObject:(NSURL *)url];
         }
     }
+    CFRelease(enumerator);
     return urls;
 }
 
@@ -1926,6 +1825,19 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     return [[[NSData alloc] initWithContentsOfFile:path] autorelease];
 }
 
+// Whether the second path is the item of the first one under the same name, in other letter case or with its accents spelled the
+// other way. Moving an item there is not a collision (macOS 10.14.4 and 26.7.3). Another hard link has a different name.
+static BOOL _NSIsOtherSpellingOfItem(NSString *path, NSString *other)
+{
+    struct stat st, otherStat;
+    return [[path lastPathComponent] compare:[other lastPathComponent] options:NSCaseInsensitiveSearch] == NSOrderedSame &&
+        lstat([path fileSystemRepresentation], &st) == 0 && lstat([other fileSystemRepresentation], &otherStat) == 0 &&
+        st.st_dev == otherStat.st_dev && st.st_ino == otherStat.st_ino &&
+        stat([[path stringByDeletingLastPathComponent] fileSystemRepresentation], &st) == 0 &&
+        stat([[other stringByDeletingLastPathComponent] fileSystemRepresentation], &otherStat) == 0 &&
+        st.st_dev == otherStat.st_dev && st.st_ino == otherStat.st_ino;
+}
+
 - (BOOL)moveItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath error:(NSError **)error
 {
     if (error != NULL) {
@@ -1933,7 +1845,7 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     }
 
     BOOL exists = [self fileExistsAtPath:dstPath];
-    if (exists)
+    if (exists && !_NSIsOtherSpellingOfItem(srcPath, dstPath))
     {
         if (error != NULL)
         {
